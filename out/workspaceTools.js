@@ -54,8 +54,17 @@ const blockedSourceExtensions = new Set([
     '.bat', '.cmd', '.html', '.htm', '.css', '.scss', '.sass', '.less', '.vue', '.svelte'
 ]);
 const allowedWritableExtensions = new Set([
-    '.py', '.pyi', '.toml', '.txt', '.md', '.json', '.jsonl', '.yaml', '.yml', '.ini', '.cfg', '.csv', '.tsv', '.env'
+    '.py', '.pyi', '.toml', '.txt', '.md', '.json', '.jsonl', '.yaml', '.yml', '.ini', '.cfg', '.csv', '.tsv'
 ]);
+// Conservative filename/path checks, not secret-content detection or a sandbox.
+function sensitiveSegment(segment) {
+    const name = segment.toLowerCase();
+    return ['.env', '.npmrc', '.pypirc', '.netrc', '.git-credentials', '.ssh', '.aws',
+        '.gnupg', '.docker', '.kube', 'id_rsa', 'id_ed25519', 'id_ecdsa'].includes(name)
+        || name.startsWith('.env.')
+        || /^(?:credentials?|secrets?|passwords?|api[-_]?keys?|access[-_]?tokens?)(?:[._-]|$)/.test(name)
+        || /\.(?:pem|key|pfx|p12|kdbx|sqlite3?|db)$/.test(name);
+}
 const guiHints = /(?:^|\n)\s*(?:from|import)\s+(?:tkinter|customtkinter|PyQt5|PyQt6|PySide2|PySide6|wx|kivy|flet|dearpygui|ttkbootstrap)\b|\.mainloop\s*\(/m;
 class WorkspaceTools {
     root;
@@ -347,6 +356,15 @@ class WorkspaceTools {
     async rollback(state) {
         this.cancelAllProcesses();
         const backupRoot = this.backupRoot(state.sessionId);
+        // Preflight every tracked path and backup before changing any files.
+        for (const relativePath of [...state.modifiedFiles, ...state.createdFiles]) {
+            this.assertWritableProjectFile(this.toWorkspaceRelative(this.resolveInside(relativePath)));
+        }
+        for (const relativePath of state.modifiedFiles) {
+            const backup = path.join(backupRoot, this.toWorkspaceRelative(this.resolveInside(relativePath)));
+            this.assertNoLinks(backup);
+            if (!(await fs.stat(backup)).isFile()) throw new Error('Original backup is missing or invalid.');
+        }
         let restored = 0;
         for (const relativePath of state.modifiedFiles) {
             const safeRelative = this.toWorkspaceRelative(this.resolveInside(relativePath));
@@ -381,7 +399,7 @@ class WorkspaceTools {
         await fs.copyFile(absolute, backup);
     }
     backupRoot(sessionId) {
-        if (typeof sessionId !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(sessionId)) throw new Error('Invalid session ID');
+        if (typeof sessionId !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(sessionId)) throw new Error('Invalid session ID');
         const internal = path.join(this.root, '.vscode', 'python-agent', 'backups', sessionId);
         this.assertNoLinks(internal);
         return internal;
@@ -399,7 +417,7 @@ class WorkspaceTools {
         if (allowedWritableExtensions.has(ext)) {
             return;
         }
-        if (base === 'requirements' || base.startsWith('requirements.') || base === 'dockerfile' || base === '.gitignore' || base === '.env' || base.startsWith('.env.')) {
+        if (base === 'requirements' || base.startsWith('requirements.') || base === 'dockerfile' || base === '.gitignore') {
             return;
         }
         throw new Error(`Python-only policy: file type is not on the writable allow-list: ${relativePath}`);
@@ -407,6 +425,15 @@ class WorkspaceTools {
     resolveInside(relativePath) {
         if (!relativePath || path.isAbsolute(relativePath)) {
             throw new Error('Paths must be workspace-relative.');
+        }
+        if (typeof relativePath !== 'string' || /[:\0]/.test(relativePath) ||
+            (process.platform !== 'win32' && relativePath.includes('\\'))) {
+            throw new Error('Invalid workspace-relative path.');
+        }
+        // Reject Windows aliases (trailing dot or space) and alternate data streams.
+        if (process.platform === 'win32' && relativePath.split(/[\\/]/).some(s =>
+            s !== '.' && s !== '..' && (/[. ]$/.test(s) || /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(s)))) {
+            throw new Error('Invalid Windows path component.');
         }
         const absolute = path.resolve(this.root, relativePath);
         const root = path.resolve(this.root);
@@ -418,6 +445,7 @@ class WorkspaceTools {
         }
         const segments = path.relative(root, absolute).split(path.sep).map(x=>x.toLowerCase());
         if (segments.includes('.git') || (segments[0]==='.vscode' && segments[1]==='python-agent')) throw new Error('Internal project state is not accessible.');
+        if (segments.some(sensitiveSegment)) throw new Error('Sensitive file or directory is not accessible.');
         this.assertNoLinks(absolute);
         return absolute;
     }
@@ -425,7 +453,11 @@ class WorkspaceTools {
         let current = path.resolve(this.root);
         for (const segment of path.relative(current, absolute).split(path.sep).filter(Boolean)) {
             current = path.join(current, segment);
-            try { if (fsSync.lstatSync(current).isSymbolicLink()) throw new Error('Symbolic links and junctions are not supported: '+current); }
+            try {
+                const stat = fsSync.lstatSync(current);
+                if (stat.isSymbolicLink()) throw new Error('Symbolic links and junctions are not supported: '+current);
+                if (!stat.isDirectory() && (!stat.isFile() || stat.nlink > 1)) throw new Error('Special files and hard links are not supported: '+current);
+            }
             catch (err) { if (err.code !== 'ENOENT') throw err; }
         }
     }
@@ -481,6 +513,7 @@ class WorkspaceTools {
         catch { return false; }
     }
     async spawnProcess(command, args, cwd, timeoutMs, env, signal, guiProbeMs) {
+        if (signal?.aborted) throw new Error('Python execution cancelled before launch.');
         return new Promise((resolve, reject) => {
             const child = (0, child_process_1.spawn)(command, args, {
                 cwd,
@@ -526,6 +559,7 @@ class WorkspaceTools {
                 child.kill();
             };
             signal?.addEventListener('abort', onAbort, { once: true });
+            if (signal?.aborted) onAbort();
             let guiTimer;
             if (guiProbeMs) {
                 guiTimer = setTimeout(() => {
@@ -612,15 +646,17 @@ class WorkspaceTools {
             entries.sort((a, b) => a.name.localeCompare(b.name));
             for (const entry of entries) {
                 const absolute = path.join(directory, entry.name);
-                if (absolute === path.join(this.root, '.vscode', 'python-agent')) {
+                const segments = path.relative(this.root, absolute).toLowerCase().split(path.sep);
+                if (segments[0] === '.vscode' && segments[1] === 'python-agent') {
                     continue;
                 }
-                if (entry.isSymbolicLink()) {
+                if (entry.isSymbolicLink() || sensitiveSegment(entry.name)) {
                     continue;
                 }
-                if (entry.isDirectory() && ignoredDirectories.has(entry.name)) {
+                if (entry.isDirectory() && ignoredDirectories.has(entry.name.toLowerCase())) {
                     continue;
                 }
+                try { this.assertNoLinks(absolute); } catch { continue; }
                 const relative = path.relative(base, absolute);
                 if (!await visitor(absolute, relative, entry.isDirectory())) {
                     return false;

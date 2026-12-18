@@ -105,34 +105,57 @@ class LlamaClient {
         });
     }
     normalizedEndpoint() {
-        return this.endpoint.replace(/\/+$/, '').replace(/\/v1$/i, '');
+        let url;
+        try { url = new URL(this.endpoint); }
+        catch { throw new Error('Invalid local model endpoint.'); }
+        if (!['http:', 'https:'].includes(url.protocol) ||
+            !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) ||
+            url.username || url.password || url.search || url.hash ||
+            !/^\/(?:v1\/?)?$/i.test(url.pathname)) {
+            throw new Error('Model endpoint must be a loopback HTTP(S) URL with optional /v1.');
+        }
+        return url.origin;
     }
     async fetchWithTimeout(url, init) {
         const timeoutController = new AbortController();
         const timer = setTimeout(() => timeoutController.abort(new Error('Request timeout')), this.requestTimeoutMs);
-        const combined = combineSignals(init.signal, timeoutController.signal);
+        const forwardAbort = () => timeoutController.abort(init.signal.reason);
+        if (init.signal?.aborted) forwardAbort();
+        else init.signal?.addEventListener('abort', forwardAbort, { once: true });
         try {
-            return await fetch(url, { ...init, signal: combined });
+            const response = await fetch(url, {
+                ...init, signal: timeoutController.signal,
+                redirect: 'error', credentials: 'omit', cache: 'no-store'
+            });
+            // Keep the timeout active while streaming the response body too.
+            const reader = response.body?.getReader();
+            const decoder = new TextDecoder();
+            let size = 0, body = '';
+            if (reader) {
+                try {
+                    while (true) {
+                        const { done, value } = await reader.read();
+                        if (done) break;
+                        size += value.byteLength;
+                        if (size > 8 * 1024 * 1024) {
+                            timeoutController.abort();
+                            throw new Error('Model response exceeds 8 MiB.');
+                        }
+                        body += decoder.decode(value, { stream: true });
+                    }
+                    body += decoder.decode();
+                } finally { reader.releaseLock(); }
+            }
+            return { ok: response.ok, status: response.status,
+                text: async () => body, json: async () => JSON.parse(body) };
         }
         finally {
             clearTimeout(timer);
+            init.signal?.removeEventListener('abort', forwardAbort);
         }
     }
 }
 exports.LlamaClient = LlamaClient;
-function combineSignals(first, second) {
-    if (!first) {
-        return second;
-    }
-    if (typeof AbortSignal.any === 'function') {
-        return AbortSignal.any([first, second]);
-    }
-    const controller = new AbortController();
-    const abort = () => controller.abort();
-    first.addEventListener('abort', abort, { once: true });
-    second.addEventListener('abort', abort, { once: true });
-    return controller.signal;
-}
 async function safeBody(response) {
     try {
         return (await response.text()).slice(0, 2000);

@@ -41,14 +41,14 @@ exports.deactivate = deactivate;
 const vscode = __importStar(require("vscode"));
 const agentController_1 = require("./agentController");
 const webviewProvider_1 = require("./webviewProvider");
-const { confirmRun } = require('./i18n');
+const { confirmRun, confirmRollback } = require('./i18n');
 async function activate(context) {
     const controller = new agentController_1.AgentController();
+    context.subscriptions.push({dispose: () => controller.stop()});
     await controller.initialize();
     const provider = new webviewProvider_1.PythonAgentViewProvider(controller);
     context.subscriptions.push(vscode.window.registerWebviewViewProvider(webviewProvider_1.PythonAgentViewProvider.viewType, provider), vscode.commands.registerCommand('pythonAgent.open', () => provider.reveal()), vscode.commands.registerCommand('pythonAgent.refreshModels', () => provider.refreshModels()), vscode.commands.registerCommand('pythonAgent.resume', async () => { if (await confirmRun()) await controller.resume(); }), vscode.commands.registerCommand('pythonAgent.stop', () => controller.stop()), vscode.commands.registerCommand('pythonAgent.terminateProcesses', () => controller.terminateGuiProcesses()), vscode.commands.registerCommand('pythonAgent.rollback', async () => {
-        const answer = await vscode.window.showWarningMessage('Rollback all files changed by the current Python Agent session?', { modal: true }, 'Rollback');
-        if (answer === 'Rollback') {
+        if (await confirmRollback()) {
             await controller.rollback();
         }
     }));

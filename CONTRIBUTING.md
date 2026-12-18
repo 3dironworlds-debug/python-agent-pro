@@ -1,2 +1,5 @@
-# Contributing
-Open issues with a minimal reproduction, VS Code/OS/Node/Python versions, model server details without secrets, and expected vs actual behavior. Use a temporary workspace; run `npm test` before submitting changes. Keep the English and Persian webview in sync. Do not include generated project content, session transcripts, credentials, or proprietary models. Report security problems privately. Changes to autonomous execution must clearly explain safety implications and include regression tests.
+# Contributing / مشارکت
+
+Use Node.js 22 and Python in a disposable local workspace. Run `npm test` before sending a pull request. Build the VSIX with `python tools/build_vsix.py`. UI changes should preserve both languages and layout directions; regenerate browser captures using `tools/capture_screenshots.py`. Do not attach real session data, prompts, model output containing secrets, or local credentials.
+
+برای مشارکت در محیط آزمایشی کار کنید، آزمون‌ها را اجرا کنید و هر دو زبان را حفظ کنید. اطلاعات شخصی، نشست‌ها و اسرار پروژه را ارسال نکنید.

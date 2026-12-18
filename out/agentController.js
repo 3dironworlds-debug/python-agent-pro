@@ -45,6 +45,8 @@ const workspaceTools_1 = require("./workspaceTools");
 const { tr } = require("./i18n");
 class AgentController {
     abortController;
+    busy = false;
+    sessionRoot;
     tools;
     state;
     listeners = new Set();
@@ -59,7 +61,8 @@ class AgentController {
         try {
             const root = (0, workspaceTools_1.getWorkspaceRoot)();
             const loaded = await this.loadState(root);
-            this.state = loaded ? normalizeState(loaded) : undefined;
+            this.state = loaded ? normalizeState({...loaded, status: loaded.status === 'running' ? 'stopped' : loaded.status}) : undefined;
+            this.sessionRoot = root;
         }
         catch {
             this.state = undefined;
@@ -71,10 +74,17 @@ class AgentController {
         const client = new llamaClient_1.LlamaClient(config.endpoint, config.requestTimeoutMs, config.maxResponseTokens);
         return client.listModels();
     }
-    async start(userPrompt, modelId) {
-        if (this.abortController) {
-            throw new Error('Agent is already running.');
-        }
+    async exclusive(operation, cancellable = false) {
+        if (this.busy) throw new Error('Another agent operation is already running.');
+        this.busy = true;
+        if (cancellable) this.abortController = new AbortController();
+        try { return await operation(); }
+        finally { this.busy = false; this.abortController = undefined; }
+    }
+    start(userPrompt, modelId) { return this.exclusive(() => this.startSession(userPrompt, modelId), true); }
+    resume(modelId) { return this.exclusive(() => this.resumeSession(modelId), true); }
+    rollback() { return this.exclusive(() => this.rollbackSession()); }
+    async startSession(userPrompt, modelId) {
         if (!userPrompt.trim()) {
             throw new Error('Prompt is empty.');
         }
@@ -82,6 +92,7 @@ class AgentController {
         const config = getConfig();
         this.tools?.cancelAllProcesses();
         this.tools = this.createTools(root, config.pythonPath, config.commandTimeoutMs);
+        this.sessionRoot = root;
         const now = new Date().toISOString();
         this.state = {
             version: 1,
@@ -121,12 +132,10 @@ class AgentController {
         await this.persist();
         await this.runLoop(config.maxIterations);
     }
-    async resume(modelId) {
-        if (this.abortController) {
-            throw new Error('Agent is already running.');
-        }
+    async resumeSession(modelId) {
         const root = (0, workspaceTools_1.getWorkspaceRoot)();
-        const loaded = this.state ?? await this.loadState(root);
+        const loaded = this.sessionRoot === root && this.state ? this.state : await this.loadState(root);
+        this.sessionRoot = root;
         if (!loaded) {
             throw new Error('No saved Python Agent session exists in this workspace.');
         }
@@ -151,22 +160,24 @@ class AgentController {
         if (this.state) {
             this.state.activeGuiProcesses = this.tools?.getBackgroundProcessCount() ?? 0;
             this.emit(count ? tr(`${count} پردازش GUI بسته شد.`, `${count} GUI process(es) closed.`) : tr('پردازش GUI فعالی وجود ندارد.', 'No active GUI process.'));
-            void this.persist();
+            if (!this.busy) void this.persist().catch(error => this.emit(String(error)));
         }
         return count;
     }
-    async rollback() {
-        if (this.abortController) {
-            throw new Error('Stop the running agent before rollback.');
-        }
+    async rollbackSession() {
         const state = this.state;
         if (!state) {
             throw new Error('There is no agent session to rollback.');
         }
         const root = (0, workspaceTools_1.getWorkspaceRoot)();
         const config = getConfig();
+        if (root !== this.sessionRoot) throw new Error('Session belongs to a different workspace.');
+        this.tools?.cancelAllProcesses();
         const tools = this.createTools(root, config.pythonPath, config.commandTimeoutMs);
         const result = await tools.rollback(state);
+        state.createdFiles = [];
+        state.modifiedFiles = [];
+        state.touchedFiles = [];
         state.status = 'stopped';
         state.activeGuiProcesses = 0;
         state.updatedAt = new Date().toISOString();
@@ -210,7 +221,6 @@ class AgentController {
         }
         const config = getConfig();
         const client = new llamaClient_1.LlamaClient(config.endpoint, config.requestTimeoutMs, config.maxResponseTokens);
-        this.abortController = new AbortController();
         const signal = this.abortController.signal;
         this.emit(tr('Agent شروع شد.', 'Agent started.'));
         try {
@@ -312,11 +322,10 @@ class AgentController {
             throw error;
         }
         finally {
-            this.abortController = undefined;
             this.tools.cancelActiveProcess();
             if (this.state) {
                 this.state.activeGuiProcesses = this.tools.getBackgroundProcessCount();
-                void this.persist();
+                await this.persist();
                 this.emit();
             }
         }
@@ -549,21 +558,32 @@ class AgentController {
             return;
         }
         const root = (0, workspaceTools_1.getWorkspaceRoot)();
-        const directory = path.join(root, '.vscode', 'python-agent');
-        await fs.mkdir(directory, { recursive: true });
-        await fs.writeFile(path.join(directory, 'session.json'), JSON.stringify(this.state, null, 2), 'utf8');
+        if (root !== this.sessionRoot) throw new Error('Session belongs to a different workspace.');
+        const file = this.stateFile(root, 'session.json');
+        await fs.mkdir(path.dirname(file), { recursive: true });
+        await fs.writeFile(file, JSON.stringify(this.state, null, 2), 'utf8');
     }
     async appendTranscript(event) {
         const root = (0, workspaceTools_1.getWorkspaceRoot)();
-        const directory = path.join(root, '.vscode', 'python-agent');
-        await fs.mkdir(directory, { recursive: true });
-        await fs.appendFile(path.join(directory, 'transcript.jsonl'), JSON.stringify(event) + '\n', 'utf8');
+        if (root !== this.sessionRoot) throw new Error('Session belongs to a different workspace.');
+        const file = this.stateFile(root, 'transcript.jsonl');
+        await fs.mkdir(path.dirname(file), { recursive: true });
+        await fs.appendFile(file, JSON.stringify(event) + '\n', 'utf8');
+    }
+    stateFile(root, name) {
+        const file = path.join(root, '.vscode', 'python-agent', name);
+        new workspaceTools_1.WorkspaceTools(root, '', 1000).assertNoLinks(file);
+        return file;
     }
     async loadState(root) {
         try {
-            const text = await fs.readFile(path.join(root, '.vscode', 'python-agent', 'session.json'), 'utf8');
+            const text = await fs.readFile(this.stateFile(root, 'session.json'), 'utf8');
             const parsed = JSON.parse(text);
-            return parsed.version === 1 ? parsed : undefined;
+            const arrays = ['modifiedFiles', 'createdFiles', 'plan', 'events'];
+            return parsed.version === 1 && typeof parsed.sessionId === 'string' &&
+                /^[a-zA-Z0-9_-]{1,80}$/.test(parsed.sessionId) &&
+                arrays.every(key => Array.isArray(parsed[key])) &&
+                typeof parsed.modelId === 'string' && typeof parsed.userPrompt === 'string' ? parsed : undefined;
         }
         catch {
             return undefined;

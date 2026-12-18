@@ -4,5 +4,15 @@
   "command.2": "ادامه نشست ذخیره‌شده",
   "command.3": "توقف عامل",
   "command.4": "بازگردانی نشست فعلی",
-  "command.5": "بستن پردازش‌های گرافیکی عامل"
+  "command.5": "بستن پردازش‌های گرافیکی عامل",
+  "config.endpoint": "نشانی سرور محلی سازگار با OpenAI (localhost، 127.0.0.1 یا [::1])؛ پسوند /v1 اختیاری است.",
+  "config.pythonPath": "مسیر اجرای پایتون. مقدار خالی: شناسایی محیط مجازی و سپس python یا py.",
+  "config.maxIterations": "حداکثر تعداد دوره‌های اجرای خودکار ابزار در هر نشست.",
+  "config.requestTimeoutSeconds": "مهلت دریافت کامل پاسخ مدل بر حسب ثانیه.",
+  "config.commandTimeoutSeconds": "مهلت پیش‌فرض اجرای فرمان پایتون بر حسب ثانیه.",
+  "config.maxResponseTokens": "حداکثر تعداد توکن پاسخ درخواستی از مدل محلی.",
+  "config.autoRevealOnStartup": "نمایش خودکار پنل هنگام باز کردن محیط کاری VS Code.",
+  "config.maxStagnantIterations": "تعداد دوره‌های بدون پیشرفت پیش از فعال شدن بازیابی ضدحلقه.",
+  "config.planSyncEveryProductiveActions": "تعداد اقدام‌های موفق پیش از الزام همگام‌سازی برنامه.",
+  "config.language": "زبان رابط افزونه (انگلیسی یا فارسی)."
 }

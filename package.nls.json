@@ -4,5 +4,15 @@
   "command.2": "Resume Saved Session",
   "command.3": "Stop Agent",
   "command.4": "Rollback Current Agent Session",
-  "command.5": "Terminate Agent GUI Processes"
+  "command.5": "Terminate Agent GUI Processes",
+  "config.endpoint": "Loopback-only OpenAI-compatible server (localhost, 127.0.0.1 or [::1]). Optional /v1 suffix.",
+  "config.pythonPath": "Python executable. Empty means auto-detect .venv/venv and then use python/py.",
+  "config.maxIterations": "Maximum autonomous tool iterations per run. Anti-loop supervision usually completes work well below this limit.",
+  "config.requestTimeoutSeconds": "Timeout for each model request.",
+  "config.commandTimeoutSeconds": "Default timeout for each Python process run by the agent.",
+  "config.maxResponseTokens": "Maximum completion tokens requested from the local model.",
+  "config.autoRevealOnStartup": "Automatically reveal the Python Agent panel when VS Code opens a workspace.",
+  "config.maxStagnantIterations": "Number of non-productive/repeated iterations before the anti-loop supervisor escalates recovery.",
+  "config.planSyncEveryProductiveActions": "Force the model to synchronize plan status after this many verified productive actions.",
+  "config.language": "Interface language (English or Persian)."
 }

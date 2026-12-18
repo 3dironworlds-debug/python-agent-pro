@@ -40,8 +40,8 @@ exports.PythonAgentViewProvider = void 0;
 const path = __importStar(require("path"));
 const vscode = __importStar(require("vscode"));
 const workspaceTools_1 = require("./workspaceTools");
-const { language, tr, confirmRun } = require("./i18n");
-const translations = {"سرور: نامشخص": "Server: unknown", "تازه‌سازی مدل": "Refresh models", "مدل فعال روی llama-server": "Active local model", "پرامپت پروژه": "Project prompt", "مثلاً: یک برنامه مدیریت انبار با Python بساز، اجرا و تست کن و تا رفع همه خطاها ادامه بده...": "Example: Build a Python inventory app, run tests and fix errors.", "شروع پروژه": "Start project", "ادامه نشست": "Resume session", "توقف": "Stop", "بازگردانی تغییرات نشست": "Rollback session changes", "بستن برنامه‌های GUI": "Close GUI processes", "پیشرفت تاییدشده پروژه": "Evidence-based progress", "مرحله": "steps", "دور Agent": "Agent iterations", "خطاهای مشاهده‌شده": "Observed errors", "اعتبارسنجی نهایی": "Validation runs", "GUI فعال": "Active GUI", "دور بدون پیشرفت": "Stagnant iterations", "تکرار مسدودشده": "Duplicates blocked", "کار فعلی": "Current activity", "آماده.": "Ready.", "باز کردن": "Open", "آخرین دستور Python": "Last Python command", "هنوز دستوری اجرا نشده است.": "No command executed yet.", "خروجی زنده / آخرین خروجی": "Live / last output", "خروجی‌ای ثبت نشده است.": "No output recorded.", "فایل‌های تغییرکرده اخیر": "Recently changed files", "تغییرات همین نشست Agent بازگردانی شود؟": "Roll back changes from this agent session?", "مدلی پیدا نشد": "No model found", "سرور: آنلاین": "Server: online", "سرور: آفلاین": "Server: offline", "Agent در حال کار است...": "Agent is running...", "هنوز فایلی تغییر نکرده است.": "No files changed yet.", "در حال کار...": "Working...", "برنامه پروژه": "Project plan", "معیار: ": "Acceptance: "};
+const { language, tr, confirmRun, confirmRollback } = require("./i18n");
+const translations = {"عامل می‌تواند با مجوزهای سیستم شما پایتون اجرا کند.":"Agent can execute Python with your OS permissions.","سرور: نامشخص": "Server: unknown", "تازه‌سازی مدل": "Refresh models", "مدل فعال روی llama-server": "Active local model", "پرامپت پروژه": "Project prompt", "مثلاً: یک برنامه مدیریت انبار با Python بساز، اجرا و تست کن و تا رفع همه خطاها ادامه بده...": "Example: Build a Python inventory app, run tests and fix errors.", "شروع پروژه": "Start project", "ادامه نشست": "Resume session", "توقف": "Stop", "بازگردانی تغییرات نشست": "Rollback session changes", "بستن برنامه‌های GUI": "Close GUI processes", "پیشرفت تاییدشده پروژه": "Evidence-based progress", "مرحله": "steps", "دور Agent": "Agent iterations", "خطاهای مشاهده‌شده": "Observed errors", "اعتبارسنجی نهایی": "Validation runs", "GUI فعال": "Active GUI", "دور بدون پیشرفت": "Stagnant iterations", "تکرار مسدودشده": "Duplicates blocked", "کار فعلی": "Current activity", "آماده.": "Ready.", "باز کردن": "Open", "آخرین دستور Python": "Last Python command", "هنوز دستوری اجرا نشده است.": "No command executed yet.", "خروجی زنده / آخرین خروجی": "Live / last output", "خروجی‌ای ثبت نشده است.": "No output recorded.", "فایل‌های تغییرکرده اخیر": "Recently changed files", "تغییرات همین نشست Agent بازگردانی شود؟": "Roll back changes from this agent session?", "مدلی پیدا نشد": "No model found", "سرور: آنلاین": "Server: online", "سرور: آفلاین": "Server: offline", "Agent در حال کار است...": "Agent is running...", "هنوز فایلی تغییر نکرده است.": "No files changed yet.", "در حال کار...": "Working...", "برنامه پروژه": "Project plan", "معیار: ": "Acceptance: "};
 class PythonAgentViewProvider {
     controller;
     static viewType = 'pythonAgent.main';
@@ -136,7 +136,7 @@ class PythonAgentViewProvider {
                     this.controller.stop();
                     break;
                 case 'rollback':
-                    if (await vscode.window.showWarningMessage(tr("تغییرات نشست بازگردانی شوند؟", "Roll back session changes?"), { modal: true }, "Rollback") !== "Rollback") break;
+                    if (!await confirmRollback()) break;
                     void this.controller.rollback().catch(error => this.showError(error));
                     break;
                 case 'terminateProcesses':
@@ -238,7 +238,7 @@ class PythonAgentViewProvider {
 <body>
 <div class="stack">
     <div class="row"><strong style="flex:1">Python Agent Pro</strong><button id="language" class="secondary small">English / فارسی</button></div>
-    <div class="section-title">Agent can execute Python with your OS permissions. / عامل می‌تواند با مجوزهای سیستم شما پایتون اجرا کند.</div>
+    <div class="section-title">عامل می‌تواند با مجوزهای سیستم شما پایتون اجرا کند.</div>
 	<div class="row wrap">
 		<span id="serverBadge" class="badge">سرور: نامشخص</span>
 		<button id="refresh" class="secondary small">تازه‌سازی مدل</button>
@@ -315,9 +315,7 @@ class PythonAgentViewProvider {
 	resume.addEventListener('click', () => vscode.postMessage({ type: 'resume', modelId: model.value }));
 	stop.addEventListener('click', () => vscode.postMessage({ type: 'stop' }));
 	terminate.addEventListener('click', () => vscode.postMessage({ type: 'terminateProcesses' }));
-	rollback.addEventListener('click', () => {
-		if (confirm('تغییرات همین نشست Agent بازگردانی شود؟')) vscode.postMessage({ type: 'rollback' });
-	});
+	rollback.addEventListener('click', () => vscode.postMessage({ type: 'rollback' }));
 	$('openCurrent').addEventListener('click', () => {
 		const file = latestState?.session?.currentFile;
 		if (file) vscode.postMessage({ type: 'openFile', path: file });
@@ -369,6 +367,7 @@ class PythonAgentViewProvider {
 			$('plan').innerHTML = '';
 			$('files').innerHTML = '<span class="section-title">هنوز فایلی تغییر نکرده است.</span>';
 			$('currentFileBox').style.display = 'none';
+			terminate.disabled = true;
 			return;
 		}
 
@@ -396,11 +395,18 @@ class PythonAgentViewProvider {
 			$('currentFileBox').style.display = 'none';
 		}
 
-		$('meta').textContent = 'session=' + s.sessionId + ' | status=' + s.status + ' | validation=' + (s.lastValidationOk ? 'PASS' : 'not-passed');
+        const fa = document.documentElement.lang === 'fa';
+        const statusLabels = fa ? { running:'در حال اجرا', stopped:'متوقف', finished:'پایان‌یافته', error:'خطا', idle:'آماده'} : {running:'Running',stopped:'Stopped',finished:'Finished',error:'Error',idle:'Ready'};
+        const planLabels = fa ? {pending:'در انتظار',active:'در حال انجام',done:'انجام‌شده'} : {pending:'Pending',active:'In progress',done:'Done'};
+        $('meta').dir = fa ? 'rtl' : 'ltr';
+        $('meta').style.textAlign = fa ? 'right' : 'left';
+        $('meta').style.direction = fa ? 'rtl' : 'ltr';
+        $('meta').textContent = (fa ? 'نشست: ' : 'Session: ') + s.sessionId + (fa ? ' | وضعیت: ' : ' | Status: ') + (statusLabels[s.status] || '-') + (fa ? ' | نتیجه اعتبارسنجی: ' : ' | Validation result: ') + (s.lastValidationOk ? (fa ? 'موفق' : 'Passed') : (fa ? 'تأیید نشده' : 'Not passed'));
 		$('plan').innerHTML = '<strong>برنامه پروژه</strong><br>' + (s.plan || []).map(step => {
 			const title = escapeHtml(step.title);
 			const acceptance = step.acceptance ? '<div class="acceptance">معیار: ' + escapeHtml(step.acceptance) + '</div>' : '';
-			return '<div class="plan-item ' + step.status + '">[' + escapeHtml(step.status) + '] ' + title + acceptance + '</div>';
+            const status = ['pending','active','done'].includes(step.status) ? step.status : 'pending';
+            return '<div class="plan-item ' + status + '">[' + escapeHtml(planLabels[status]) + '] ' + title + acceptance + '</div>';
 		}).join('');
 
 		const changed = s.touchedFiles || [...(s.modifiedFiles || []), ...(s.createdFiles || [])];
