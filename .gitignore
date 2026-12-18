@@ -1,0 +1,7 @@
+node_modules/
+.vscode/python-agent/
+*.vsix
+*.log
+.env
+.env.*
+__pycache__/

@@ -1,0 +1,8 @@
+{
+  "command.0": "Open Python Agent",
+  "command.1": "Refresh Local Models",
+  "command.2": "Resume Saved Session",
+  "command.3": "Stop Agent",
+  "command.4": "Rollback Current Agent Session",
+  "command.5": "Terminate Agent GUI Processes"
+}

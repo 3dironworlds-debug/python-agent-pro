@@ -1,0 +1,2 @@
+# Contributing
+Open issues with a minimal reproduction, VS Code/OS/Node/Python versions, model server details without secrets, and expected vs actual behavior. Use a temporary workspace; run `npm test` before submitting changes. Keep the English and Persian webview in sync. Do not include generated project content, session transcripts, credentials, or proprietary models. Report security problems privately. Changes to autonomous execution must clearly explain safety implications and include regression tests.
